@@ -9,10 +9,43 @@ import time
 import subprocess
 from ftplib import FTP, error_perm
 
+# ── Configuration ─────────────────────────────────────────────────────
+# Every credential and host below comes from the environment. Nothing is
+# hard-coded: this file is public, and anything committed here is public
+# too. Set these in the shell (or a .env loaded by the scheduler) before
+# running any of the build/export scripts.
+PG_HOST = os.environ.get("PG_HOST", "")
+PG_USER = os.environ.get("PG_USER", "")
+PG_PASSWORD = os.environ.get("PG_PASSWORD", "")
+
+# Target host that receives the exported ElastiCube, plus its FTP login.
+CUBE_FTP_HOST = os.environ.get("CUBE_FTP_HOST", "")
+CUBE_FTP_USER = os.environ.get("CUBE_FTP_USER", "")
+CUBE_FTP_PASSWORD = os.environ.get("CUBE_FTP_PASSWORD", "")
+
+# Production Sisense box driven over psexec.
+PROD_HOST = os.environ.get("PROD_HOST", "")
+PROD_USER = os.environ.get("PROD_USER", "")
+PROD_PASSWORD = os.environ.get("PROD_PASSWORD", "")
+
+
+def _require(**values):
+    """Fail loudly and early when a required setting is missing."""
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        raise RuntimeError(
+            "Missing required environment variable(s): " + ", ".join(sorted(missing))
+        )
+
+
 def connect(jaar):
-    db_conn = \
-        "host = '' dbname = '" + jaar + "' user = '' password = ''"
-    return psycopg2.connect(db_conn)
+    _require(PG_HOST=PG_HOST, PG_USER=PG_USER, PG_PASSWORD=PG_PASSWORD)
+    return psycopg2.connect(
+        host=PG_HOST,
+        dbname=jaar,
+        user=PG_USER,
+        password=PG_PASSWORD,
+    )
 
 def copytree2(source, dest, ):
     # os.mkdir(dest)
@@ -30,14 +63,14 @@ def buildEC(ECube, mode):
 
     batchInfo = b"""\
     C:
-    cd C:\Program Files\Sisense\Prism
+    cd C:\\Program Files\\Sisense\\Prism
     psm ecube info name="ElasticubeToImport"
     exit
     """
 
     batch = b"""\
     C:
-    cd C:\Program Files\Sisense\Prism
+    cd C:\\Program Files\\Sisense\\Prism
     psm ecube build name="ElasticubeToImport" mode=type_mode
     exit
     """
@@ -76,38 +109,51 @@ def exportEC(ECube):
     cmdExport = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     cmdRemoteAttach = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     cmdCopy = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    batchCopy = b"""\
+    _require(
+        CUBE_FTP_HOST=CUBE_FTP_HOST,
+        CUBE_FTP_USER=CUBE_FTP_USER,
+        CUBE_FTP_PASSWORD=CUBE_FTP_PASSWORD,
+        PROD_HOST=PROD_HOST,
+        PROD_USER=PROD_USER,
+        PROD_PASSWORD=PROD_PASSWORD,
+    )
+
+    batchCopy = """\
         C:
-        ncftpput -u cubedata -p ${CUBE_FTP_PASSWORD} -R ip / "ElasticubeToImport"
+        ncftpput -u {user} -p {password} -R {host} / "ElasticubeToImport"
         exit
-        """
+        """.format(
+        user=CUBE_FTP_USER, password=CUBE_FTP_PASSWORD, host=CUBE_FTP_HOST
+    ).encode()
     batchStop = b"""\
     C:
-    cd C:\Program Files\Sisense\Prism
+    cd C:\\Program Files\\Sisense\\Prism
     psm ecube stop name="ElasticubeToImport" serverAddress="localhost"
     exit
     """
 
     batchInfo = b"""\
         C:
-        cd C:\Program Files\Sisense\Prism
+        cd C:\\Program Files\\Sisense\\Prism
         psm ecube info name="ElasticubeToImport"
         exit
         """
 
     batchExport = b"""\
         C:
-        cd C:\Program Files\Sisense\Prism
-        psm ecube export name="ElasticubeToImport" force=true path="F:\python\ElasticubeToImport
+        cd C:\\Program Files\\Sisense\\Prism
+        psm ecube export name="ElasticubeToImport" force=true path="F:\\python\\ElasticubeToImport
         exit
         """
 
-    batchRemoteAttach = b"""\
+    batchRemoteAttach = """\
         C:
-        cd C:\PSTools
-        psexec -i -s -d \\\\ip -u username -p password "C:\Python\python.exe" "C:\Python\remote_import.py" "ElasticubeToImport"
+        cd C:\\PSTools
+        psexec -i -s -d \\\\{host} -u {user} -p {password} "C:\\Python\\python.exe" "C:\\Python\\remote_import.py" "ElasticubeToImport"
         exit
-        """
+        """.format(
+        host=PROD_HOST, user=PROD_USER, password=PROD_PASSWORD
+    ).encode()
 
     print('get cube info for path')
     ECubeBytes = bytes(ECube, 'utf-8')
@@ -255,7 +301,7 @@ def cleanDBFarm():
 
     batchInfo = b"""\
     C:
-    cd C:\Scripts\DBCleaner
+    cd C:\\Scripts\\DBCleaner
     elasticube_data_cleaner.exe
     exit
     """

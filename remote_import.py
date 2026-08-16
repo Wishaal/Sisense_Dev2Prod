@@ -14,8 +14,8 @@ cmdline = ["cmd", "/q", "/k", "echo off"]
 cmdRemoteAttach = subprocess.Popen(cmdline, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 batchRemoteAttach = b"""\
         C:
-        cd C:\Program Files\Sisense\Prism
-        psm ecube import path="F:\SiSense\PrismServer\ElastiCubeData\ElasticubeToImport.ecdata"
+        cd C:\\Program Files\\Sisense\\Prism
+        psm ecube import path="F:\\SiSense\\PrismServer\\ElastiCubeData\\ElasticubeToImport.ecdata"
         exit
         """
 print('start importing cube in production')
